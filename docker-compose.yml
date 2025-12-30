@@ -33,10 +33,23 @@ services:
       - mongo
     env_file:
       - ./branches-service/.env
-    # احذفنا السطر ده تمامًا: - JWT_SECRET=${JWT_SECRET}
-    # الـ JWT_SECRET هيجي من branches-service/.env عبر env_file
     volumes:
       - branches-uploads:/app/src/uploads
+    restart: unless-stopped
+
+  products-service:
+    build: ./products-service
+    container_name: products-service
+    ports:
+      - "5002:5002"
+    depends_on:
+      - mongo
+    env_file:
+      - ./products-service/.env
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/products_db
+    volumes:
+      - products-uploads:/app/uploads/products
     restart: unless-stopped
 
   frontend:
@@ -47,13 +60,16 @@ services:
     depends_on:
       - auth-service
       - branches-service
+      - products-service
     env_file:
       - ./frontend/.env
     environment:
       - REACT_APP_API_URL=http://72.60.186.188:5000
       - REACT_APP_BRANCHES_API_URL=http://72.60.186.188:5001/api/branches
+      - REACT_APP_PRODUCTS_API_URL=http://72.60.186.188:5002/api/products
     restart: unless-stopped
 
 volumes:
   mongo-data:
   branches-uploads:
+  products-uploads:

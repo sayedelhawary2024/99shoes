@@ -1,5 +1,4 @@
-// src/components/Login.js
-
+// src/components/Login.js - النسخة المعدلة لتوجيه التاجر والعميل للداشبورد الصحيح
 import React, { useState } from 'react';
 import axios from 'axios';
 
@@ -13,13 +12,11 @@ const Login = () => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
     try {
       const res = await axios.post(
-        `${process.env.REACT_APP_API_URL}/api/auth/login`,
+        `${process.env.REACT_APP_API_URL || 'http://72.60.186.188:5000'}/api/auth/login`,
         { emailOrPhone, password }
       );
-
       const { token } = res.data;
       localStorage.setItem('token', token);
 
@@ -28,13 +25,12 @@ const Login = () => {
       const role = payload.role;
 
       if (role === 'admin') {
-        window.location.href = '/admin/branches';
-      } else if (role === 'merchant') {
-        alert('مرحباً تاجر! (داشبورد التاجر قيد التطوير)');
-        window.location.href = '/merchant/dashboard'; // غيرتها لمسار أفضل
-      } else if (role === 'client') {
-        alert('مرحباً عميل! (داشبورد العميل قيد التطوير)');
-        window.location.href = '/';
+        window.location.href = '/admin/merchants'; // أو /admin/branches زي ما تحب
+      } else if (role === 'merchant' || role === 'client') {
+        // كلاهما يروح للداشبورد العام
+        window.location.href = '/dashboard'; // أو '/' لو عايز الجذر
+      } else {
+        window.location.href = '/login';
       }
     } catch (err) {
       if (err.response && err.response.data && err.response.data.msg) {
@@ -51,19 +47,16 @@ const Login = () => {
     <div dir="rtl" className="min-h-screen bg-gradient-to-br from-blue-900 via-blue-700 to-cyan-500 flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
-          {/* Header مع gradient */}
           <div className="bg-gradient-to-r from-blue-700 to-cyan-600 px-8 py-10 text-center">
             <h2 className="text-4xl font-bold text-white">تسجيل الدخول</h2>
             <p className="mt-2 text-blue-100">أهلاً بك مرة أخرى</p>
           </div>
-
           <div className="px-8 pb-10 pt-8">
             {error && (
               <div className="mb-6 bg-red-50 border-r-4 border-red-500 text-red-700 px-4 py-3 rounded-lg text-right">
                 <p className="font-medium">{error}</p>
               </div>
             )}
-
             <form onSubmit={handleSubmit} className="space-y-6">
               <div>
                 <label htmlFor="emailOrPhone" className="block text-sm font-medium text-gray-700 mb-2">
@@ -80,7 +73,6 @@ const Login = () => {
                   disabled={loading}
                 />
               </div>
-
               <div>
                 <label htmlFor="password" className="block text-sm font-medium text-gray-700 mb-2">
                   كلمة المرور
@@ -96,7 +88,6 @@ const Login = () => {
                   disabled={loading}
                 />
               </div>
-
               <button
                 type="submit"
                 disabled={loading}
@@ -105,15 +96,12 @@ const Login = () => {
                 {loading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}
               </button>
             </form>
-
             <p className="mt-8 text-center text-gray-600">
               ليس لديك حساب؟{' '}
               <a href="/signup" className="text-blue-600 hover:text-blue-800 font-semibold hover:underline transition">
                 إنشاء حساب عميل جديد
               </a>
             </p>
-
-            {/* ملاحظة للتجار */}
             <p className="mt-4 text-center text-sm text-gray-500">
               (التجار يتم إضافتهم من قبل الإدارة فقط)
             </p>

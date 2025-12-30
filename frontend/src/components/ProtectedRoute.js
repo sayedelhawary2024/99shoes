@@ -1,31 +1,39 @@
-// src/components/ProtectedRoute.js
+// src/components/ProtectedRoute.js - محدث لـ React Router v6 (للأدمن فقط)
 import React from 'react';
-import { Route, Redirect } from 'react-router-dom';
+import { Navigate, Outlet } from 'react-router-dom';
+import { jwtDecode } from 'jwt-decode';
 
-const ProtectedRoute = ({ component: Component, ...rest }) => {
+const ProtectedRoute = () => {
   const token = localStorage.getItem('token');
 
-  // لو مفيش توكن → رجع للـ login
+  // إذا لم يكن هناك توكن → إعادة توجيه إلى تسجيل الدخول
   if (!token) {
-    return <Redirect to="/login" />;
+    return <Navigate to="/login" replace />;
   }
 
   try {
-    // فك التوكن عشان نتحقق من الـ role
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    const role = payload.role;
+    const decoded = jwtDecode(token);
 
-    // لو الـ role مش admin → ممنوع
-    if (role !== 'admin') {
-      return <Redirect to="/login" />;
+    // تحقق اختياري من انتهاء صلاحية التوكن
+    if (decoded.exp && decoded.exp * 1000 < Date.now()) {
+      localStorage.removeItem('token');
+      return <Navigate to="/login" replace />;
     }
 
-    // لو كل حاجة تمام → اعرض الصفحة
-    return <Route {...rest} render={(props) => <Component {...props} />} />;
+    // تحقق من الدور: يجب أن يكون admin
+    if (decoded.role !== 'admin') {
+      // يمكنك تغيير التوجيه إلى /dashboard إذا كان merchant عادي
+      return <Navigate to="/login" replace />;
+      // أو: return <Navigate to="/dashboard" replace />;
+    }
+
+    // إذا كان admin وكل شيء سليم → اعرض الصفحات الفرعية (المحمية)
+    return <Outlet />;
+
   } catch (error) {
-    // لو التوكن تالف أو منتهي → امسحه ورجع للـ login
+    // في حالة توكن تالف أو غير صالح
     localStorage.removeItem('token');
-    return <Redirect to="/login" />;
+    return <Navigate to="/login" replace />;
   }
 };
 

@@ -1,81 +1,83 @@
-// src/components/AdminMerchants.js - النسخة الكاملة المحدثة والمحسنة
+// src/components/AdminMerchants.js - النسخة النهائية المحسنة بالكامل مع دعم التعديل الكامل للفرع
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import Layout from './Layout';
 import { Link } from 'react-router-dom';
-
+// تعريف الـ URLs بشكل آمن وموحد
 const API_URL = process.env.REACT_APP_API_URL || 'http://72.60.186.188:5000';
-const BRANCHES_API_URL = process.env.REACT_APP_BRANCHES_API_URL || 'http://72.60.186.188:5001';
-
+const BRANCHES_BASE_URL = process.env.REACT_APP_BRANCHES_API_URL?.replace(/\/api\/branches\/?$/, '')
+  || 'http://72.60.186.188:5001';
+const BRANCHES_API_URL = `${BRANCHES_BASE_URL}/api/branches`;
 function AdminMerchants() {
   const [merchants, setMerchants] = useState([]);
-  const [branches, setBranches] = useState([]); // لقائمة الفروع المتاحة (اختياري للربط اليدوي)
+  const [availableBranches, setAvailableBranches] = useState([]); // فروع غير مرتبطة
+  const [currentBranchForEdit, setCurrentBranchForEdit] = useState(null); // الفرع الحالي للتاجر المعدل
   const [loading, setLoading] = useState(false);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     emailOrPhone: '',
     password: '',
-    branchId: '', // اختياري: ربط يدوي بفرع موجود
+    branchId: '',
   });
   const [editMerchantId, setEditMerchantId] = useState(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteMerchantId, setDeleteMerchantId] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-
-  // جلب التجار مع فروعها
   useEffect(() => {
     fetchMerchants();
+    fetchAvailableBranches();
   }, []);
-
-  // جلب قائمة الفروع (للاختيار اليدوي عند الإضافة/التعديل - اختياري)
-  useEffect(() => {
-    fetchAllBranches();
-  }, []);
-
-  const fetchAllBranches = async () => {
+  // جلب الفروع المتاحة فقط (merchantId = null)
+  const fetchAvailableBranches = async () => {
     setLoadingBranches(true);
+    setError('');
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${BRANCHES_API_URL}/api/branches`, {
+      if (!token) {
+        setError('لم يتم العثور على توكن. يرجى تسجيل الدخول مرة أخرى.');
+        return;
+      }
+      const res = await axios.get(BRANCHES_API_URL, {
         headers: { Authorization: `Bearer ${token}` },
+        params: { merchantId: 'null' }
       });
-      setBranches(res.data);
+      setAvailableBranches(res.data);
     } catch (err) {
-      console.error('فشل جلب الفروع:', err);
+      console.error('فشل جلب الفروع المتاحة:', err);
+      setError(`فشل جلب الفروع المتاحة: ${err.response?.data?.message || err.message}`);
+      setAvailableBranches([]);
     } finally {
       setLoadingBranches(false);
     }
   };
-
+  // جلب التجار مع فروعها
   const fetchMerchants = async () => {
     setLoading(true);
+    setError('');
     try {
       const token = localStorage.getItem('token');
       const res = await axios.get(`${API_URL}/api/auth/merchants`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      // جلب فرع كل تاجر (بناءً على merchantId في Branch)
-// داخل fetchMerchants، غيّر جزء جلب الفرع إلى:
-const merchantsWithBranch = await Promise.all(
-  res.data.map(async (merchant) => {
-    try {
-      const branchRes = await axios.get(`${BRANCHES_API_URL}/api/branches`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params: { merchantId: merchant._id } // استخدم query param
-      });
-      return {
-        ...merchant,
-        branch: branchRes.data[0] || null
-      };
-    } catch (err) {
-      console.error('فشل جلب فرع التاجر:', err);
-      return { ...merchant, branch: null };
-    }
-  })
-);
+      const merchantsWithBranch = await Promise.all(
+        res.data.map(async (merchant) => {
+          try {
+            const branchRes = await axios.get(BRANCHES_API_URL, {
+              headers: { Authorization: `Bearer ${token}` },
+              params: { merchantId: merchant._id }
+            });
+            return {
+              ...merchant,
+              branch: branchRes.data[0] || null,
+            };
+          } catch (err) {
+            console.error('فشل جلب فرع التاجر:', merchant._id, err);
+            return { ...merchant, branch: null };
+          }
+        })
+      );
       setMerchants(merchantsWithBranch);
     } catch (err) {
       setError('فشل جلب التجار: ' + (err.response?.data?.msg || err.message));
@@ -83,49 +85,43 @@ const merchantsWithBranch = await Promise.all(
       setLoading(false);
     }
   };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-
     if (!formData.name || !formData.emailOrPhone || (!formData.password && !editMerchantId)) {
       setError('الاسم والبريد/الهاتف مطلوبان، وكلمة المرور مطلوبة عند الإضافة');
       return;
     }
-
     try {
       const token = localStorage.getItem('token');
       const data = {
         name: formData.name,
         emailOrPhone: formData.emailOrPhone,
       };
-
       if (formData.password) data.password = formData.password;
-      if (formData.branchId) data.branchId = formData.branchId || null;
-
+      if (formData.branchId !== undefined) data.branchId = formData.branchId || ''; // إرسال فارغ لإزالة الربط إذا لزم
+      let successMsg = '';
       if (editMerchantId) {
-        await axios.put(`${API_URL}/api/auth/merchants/${editMerchantId}`, data, {
+        const res = await axios.put(`${API_URL}/api/auth/merchants/${editMerchantId}`, data, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setSuccess('تم تعديل التاجر بنجاح');
+        successMsg = res.data.msg || 'تم تعديل التاجر بنجاح';
       } else {
         const res = await axios.post(`${API_URL}/api/auth/create-merchant`, data, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        setSuccess(
-          res.data.msg ||
-            'تم إضافة التاجر بنجاح. تم ربطه بفرع (تلقائي أو محدد). يمكنه الآن تسجيل الدخول وإدارة فرعه.'
-        );
+        successMsg = res.data.msg || 'تم إضافة التاجر بنجاح';
       }
-
+      setSuccess(successMsg);
       resetForm();
-      fetchMerchants();
+      // تحديث القوائم بعد العملية
+      await fetchMerchants();
+      await fetchAvailableBranches();
     } catch (err) {
       setError(err.response?.data?.msg || 'حدث خطأ في الخادم');
     }
   };
-
   const handleDelete = async () => {
     try {
       const token = localStorage.getItem('token');
@@ -134,13 +130,13 @@ const merchantsWithBranch = await Promise.all(
       });
       setSuccess('تم حذف التاجر بنجاح');
       setIsDeleteModalOpen(false);
-      fetchMerchants();
+      await fetchMerchants();
+      await fetchAvailableBranches();
     } catch (err) {
       setError(err.response?.data?.msg || 'فشل الحذف');
     }
   };
-
-  const openEditModal = (merchant) => {
+  const openEditModal = async (merchant) => {
     setFormData({
       name: merchant.name,
       emailOrPhone: merchant.emailOrPhone,
@@ -148,25 +144,36 @@ const merchantsWithBranch = await Promise.all(
       branchId: merchant.branch?._id || '',
     });
     setEditMerchantId(merchant._id);
+    setCurrentBranchForEdit(merchant.branch);
+    // تحديث الفروع المتاحة عند فتح التعديل لضمان أحدث البيانات
+    await fetchAvailableBranches();
   };
-
   const resetForm = () => {
     setFormData({ name: '', emailOrPhone: '', password: '', branchId: '' });
     setEditMerchantId(null);
+    setCurrentBranchForEdit(null);
     setError('');
     setSuccess('');
   };
-
   const openDeleteModal = (id) => {
     setDeleteMerchantId(id);
     setIsDeleteModalOpen(true);
   };
-
+  // دمج الفروع المتاحة + الفرع الحالي (في حالة التعديل)
+  const getSelectableBranches = () => {
+    if (!editMerchantId || !currentBranchForEdit) {
+      return availableBranches;
+    }
+    const isCurrentInAvailable = availableBranches.some(b => b._id === currentBranchForEdit._id);
+    if (isCurrentInAvailable) {
+      return availableBranches;
+    }
+    return [...availableBranches, currentBranchForEdit];
+  };
   return (
     <Layout>
       <div dir="rtl" className="min-h-screen bg-gradient-to-br from-blue-900 via-blue-700 to-cyan-500 py-12 px-4">
         <div className="max-w-7xl mx-auto">
-          {/* Header */}
           <div className="text-center mb-12">
             <h1 className="text-5xl font-bold text-white mb-4 drop-shadow-2xl">
               إدارة التجار
@@ -181,8 +188,6 @@ const merchantsWithBranch = await Promise.all(
               العودة إلى الداشبورد
             </Link>
           </div>
-
-          {/* نموذج الإضافة / التعديل */}
           <div className="bg-white rounded-2xl shadow-2xl overflow-hidden mb-12">
             <div className="bg-gradient-to-r from-blue-700 to-cyan-600 px-8 py-8 text-center">
               <h2 className="text-3xl font-bold text-white">
@@ -200,7 +205,6 @@ const merchantsWithBranch = await Promise.all(
                   <p className="font-medium">{success}</p>
                 </div>
               )}
-
               <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
                   <label className="block text-lg font-medium text-gray-700 mb-3">الاسم الكامل</label>
@@ -213,7 +217,6 @@ const merchantsWithBranch = await Promise.all(
                     required
                   />
                 </div>
-
                 <div>
                   <label className="block text-lg font-medium text-gray-700 mb-3">البريد أو رقم الهاتف</label>
                   <input
@@ -225,7 +228,6 @@ const merchantsWithBranch = await Promise.all(
                     required
                   />
                 </div>
-
                 <div>
                   <label className="block text-lg font-medium text-gray-700 mb-3">
                     كلمة المرور {editMerchantId ? '(اختياري)' : '(مطلوبة)'}
@@ -239,12 +241,19 @@ const merchantsWithBranch = await Promise.all(
                     required={!editMerchantId}
                   />
                 </div>
-
-                {/* اختيار فرع موجود (اختياري) */}
                 <div className="md:col-span-3">
-                  <label className="block text-lg font-medium text-gray-700 mb-3">
-                    ربط بفرع موجود (اختياري - إذا ترك فارغًا سيُنشأ فرع تلقائي)
-                  </label>
+                  <div className="flex justify-between items-center mb-3">
+                    <label className="text-lg font-medium text-gray-700">
+                      ربط بفرع موجود (اختياري - إذا ترك فارغًا سيُنشأ فرع تلقائي)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={fetchAvailableBranches}
+                      className="text-sm text-blue-600 hover:underline"
+                    >
+                      تحديث قائمة الفروع
+                    </button>
+                  </div>
                   <select
                     value={formData.branchId}
                     onChange={(e) => setFormData({ ...formData, branchId: e.target.value })}
@@ -252,15 +261,21 @@ const merchantsWithBranch = await Promise.all(
                     disabled={loadingBranches}
                   >
                     <option value="">-- إنشاء فرع تلقائي جديد --</option>
-                    {branches.map((branch) => (
+                    {getSelectableBranches().map((branch) => (
                       <option key={branch._id} value={branch._id}>
-                        {branch.name} ({branch.address})
+                        {branch.name} ({branch.address}) {editMerchantId && branch._id === currentBranchForEdit?._id ? ' - الحالي' : ''}
                       </option>
                     ))}
                   </select>
-                  {loadingBranches && <p className="text-sm text-gray-500 mt-2">جاري تحميل الفروع...</p>}
+                  {loadingBranches && (
+                    <p className="text-sm text-gray-500 mt-2">جاري تحميل الفروع المتاحة...</p>
+                  )}
+                  {!loadingBranches && getSelectableBranches().length === 0 && (
+                    <p className="text-sm text-orange-600 mt-2 font-medium">
+                      لا توجد فروع متاحة حاليًا. سيتم إنشاء فرع تلقائي عند حفظ التاجر.
+                    </p>
+                  )}
                 </div>
-
                 <div className="md:col-span-3 flex justify-start gap-6">
                   {editMerchantId && (
                     <button
@@ -281,8 +296,6 @@ const merchantsWithBranch = await Promise.all(
               </form>
             </div>
           </div>
-
-          {/* قائمة التجار */}
           <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
             <div className="bg-gradient-to-r from-blue-700 to-cyan-600 px-8 py-8 text-center">
               <h2 className="text-3xl font-bold text-white">
@@ -318,8 +331,6 @@ const merchantsWithBranch = await Promise.all(
                         <p className="text-sm text-gray-500">
                           تم التسجيل: {new Date(merchant.createdAt).toLocaleDateString('ar-EG')}
                         </p>
-
-                        {/* عرض الفرع المرتبط */}
                         {merchant.branch ? (
                           <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
                             <p className="font-semibold text-blue-800 mb-2">الفرع الخاص به:</p>
@@ -329,10 +340,7 @@ const merchantsWithBranch = await Promise.all(
                               هاتف: {merchant.branch.phone} | واتساب: {merchant.branch.whatsapp}
                             </p>
                             <div className="mt-3">
-                              <Link
-                                to={`/admin/branches`} // أو صفحة تفاصيل الفرع
-                                className="text-blue-600 hover:underline text-sm"
-                              >
+                              <Link to="/admin/branches" className="text-blue-600 hover:underline text-sm">
                                 عرض / تعديل الفرع
                               </Link>
                             </div>
@@ -343,12 +351,11 @@ const merchantsWithBranch = await Promise.all(
                               لم يتم ربط فرع لهذا التاجر بعد
                             </p>
                             <p className="text-sm text-yellow-600 mt-1">
-                              يمكنك تعديله وربطه بفرع موجود أو سيُنشأ تلقائيًا عند تسجيل دخوله
+                              سيُنشأ فرع تلقائي عند أول تسجيل دخول، أو يمكنك ربطه يدويًا.
                             </p>
                           </div>
                         )}
                       </div>
-
                       <div className="mt-8 flex justify-start gap-4">
                         <button
                           onClick={() => openDeleteModal(merchant._id)}
@@ -369,38 +376,35 @@ const merchantsWithBranch = await Promise.all(
               )}
             </div>
           </div>
-        </div>
-
-        {/* مودال تأكيد الحذف */}
-        {isDeleteModalOpen && (
-          <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 px-4">
-            <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
-              <h3 className="text-3xl font-bold text-gray-900 mb-6 text-right">تأكيد الحذف</h3>
-              <p className="text-lg text-gray-600 mb-10 text-right">
-                هل أنت متأكد من حذف هذا التاجر؟<br />
-                <strong className="text-red-600">سيتم حذف حسابه فقط</strong>. الفرع الخاص به (إن وجد) سيبقى موجودًا حتى تحذفه يدويًا.<br />
-                هذا الإجراء <strong className="text-red-600">لا يمكن التراجع عنه</strong>.
-              </p>
-              <div className="flex justify-start gap-6">
-                <button
-                  onClick={handleDelete}
-                  className="px-8 py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition shadow-lg"
-                >
-                  نعم، احذف التاجر
-                </button>
-                <button
-                  onClick={() => setIsDeleteModalOpen(false)}
-                  className="px-8 py-4 bg-gray-600 hover:bg-gray-700 text-white font-bold rounded-xl transition shadow-lg"
-                >
-                  إلغاء
-                </button>
+          {isDeleteModalOpen && (
+            <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 px-4">
+              <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full">
+                <h3 className="text-3xl font-bold text-gray-900 mb-6 text-right">تأكيد الحذف</h3>
+                <p className="text-lg text-gray-600 mb-10 text-right">
+                  هل أنت متأكد من حذف هذا التاجر؟<br />
+                  <strong className="text-red-600">سيتم حذف حسابه فقط</strong>. الفرع الخاص به سيصبح متاحًا مرة أخرى.<br />
+                  هذا الإجراء <strong className="text-red-600">لا يمكن التراجع عنه</strong>.
+                </p>
+                <div className="flex justify-start gap-6">
+                  <button
+                    onClick={handleDelete}
+                    className="px-8 py-4 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition shadow-lg"
+                  >
+                    نعم، احذف التاجر
+                  </button>
+                  <button
+                    onClick={() => setIsDeleteModalOpen(false)}
+                    className="px-8 py-4 bg-gray-600 hover:bg-gray-700 text-white font-bold rounded-xl transition shadow-lg"
+                  >
+                    إلغاء
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Layout>
   );
 }
-
 export default AdminMerchants;

@@ -1,13 +1,15 @@
-// src/components/Navbar.js
+// src/components/Navbar.js - محدث لـ React Router v6
 import React, { useState } from 'react';
-import { useHistory, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom'; // تم التعديل: useNavigate بدلاً من useHistory
+import { jwtDecode } from 'jwt-decode'; // أفضل من atob يدويًا
 
 const Navbar = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const history = useHistory();
+
+  const navigate = useNavigate(); // تم التعديل
   const location = useLocation();
 
-  // جلب التوكن وفك الـ payload
+  // جلب التوكن وفك الـ payload بطريقة أكثر أمانًا
   const token = localStorage.getItem('token');
   let userName = 'مستخدم';
   let userRole = 'client';
@@ -15,20 +17,21 @@ const Navbar = () => {
 
   if (token) {
     try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      userName = payload.name || payload.emailOrPhone || 'مستخدم';
-      userRole = payload.role || 'client';
+      const decoded = jwtDecode(token);
+      userName = decoded.name || decoded.emailOrPhone || 'مستخدم';
+      userRole = decoded.role || 'client';
+
       if (userRole === 'admin') roleArabic = 'مدير النظام';
       else if (userRole === 'merchant') roleArabic = 'تاجر';
       else roleArabic = 'عميل';
     } catch (e) {
-      console.error('خطأ في فك التوكن');
+      console.error('خطأ في فك التوكن:', e);
     }
   }
 
   const handleLogout = () => {
     localStorage.removeItem('token');
-    history.push('/login');
+    navigate('/login'); // تم التعديل: navigate بدلاً من history.push
   };
 
   const isActive = (path) => location.pathname.startsWith(path);
@@ -59,7 +62,7 @@ const Navbar = () => {
           {/* الروابط الرئيسية - ديسكتوب (يمين) */}
           <div className="hidden md:flex items-center space-x-8 space-x-reverse">
             <button
-              onClick={() => history.push('/')}
+              onClick={() => navigate('/')} // تم التعديل
               className={`text-white font-semibold text-lg px-6 py-3 rounded-xl transition duration-300 ${
                 isActive('/') && !isActive('/admin')
                   ? 'bg-white/30 shadow-lg scale-105'
@@ -72,7 +75,7 @@ const Navbar = () => {
             {isAdmin && (
               <>
                 <button
-                  onClick={() => history.push('/admin/branches')}
+                  onClick={() => navigate('/admin/branches')} // تم التعديل
                   className={`text-white font-semibold text-lg px-6 py-3 rounded-xl transition duration-300 ${
                     isActive('/admin/branches')
                       ? 'bg-white/30 shadow-lg scale-105'
@@ -81,9 +84,8 @@ const Navbar = () => {
                 >
                   إدارة الفروع
                 </button>
-
                 <button
-                  onClick={() => history.push('/admin/merchants')}
+                  onClick={() => navigate('/admin/merchants')} // تم التعديل
                   className={`text-white font-semibold text-lg px-6 py-3 rounded-xl transition duration-300 ${
                     isActive('/admin/merchants')
                       ? 'bg-white/30 shadow-lg scale-105'
@@ -144,7 +146,7 @@ const Navbar = () => {
             <div className="space-y-4">
               <button
                 onClick={() => {
-                  history.push('/');
+                  navigate('/'); // تم التعديل
                   setIsMobileMenuOpen(false);
                 }}
                 className={`w-full text-right py-4 px-6 rounded-xl text-white font-semibold text-lg transition duration-300 ${
@@ -160,7 +162,7 @@ const Navbar = () => {
                 <>
                   <button
                     onClick={() => {
-                      history.push('/admin/branches');
+                      navigate('/admin/branches'); // تم التعديل
                       setIsMobileMenuOpen(false);
                     }}
                     className={`w-full text-right py-4 px-6 rounded-xl text-white font-semibold text-lg transition duration-300 ${
@@ -171,10 +173,9 @@ const Navbar = () => {
                   >
                     إدارة الفروع
                   </button>
-
                   <button
                     onClick={() => {
-                      history.push('/admin/merchants');
+                      navigate('/admin/merchants'); // تم التعديل
                       setIsMobileMenuOpen(false);
                     }}
                     className={`w-full text-right py-4 px-6 rounded-xl text-white font-semibold text-lg transition duration-300 ${

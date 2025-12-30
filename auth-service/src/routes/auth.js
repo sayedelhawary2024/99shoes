@@ -1,9 +1,12 @@
-// ../auth-service/src/routes/auth.js - النسخة الكاملة المحدثة مع دعم اختيار فرع موجود عند إضافة تاجر
+// auth-service/src/routes/auth.js - النسخة النهائية الكاملة والصحيحة
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const axios = require('axios');
 const User = require('../models/User');
 const router = express.Router();
+
+// عنوان branches-service داخل Docker network (يفضل ده عن الـ IP)
+const BRANCHES_SERVICE_URL = process.env.BRANCHES_SERVICE_URL || 'http://branches-service:5001';
 
 // Middleware للتحقق من أن المستخدم هو admin فقط
 const adminMiddleware = async (req, res, next) => {
@@ -53,7 +56,7 @@ router.post('/signup', async (req, res) => {
   }
 });
 
-// Login (لجميع الأدوار: admin, merchant, client)
+// Login (لجميع الأدوار)
 router.post('/login', async (req, res) => {
   const { emailOrPhone, password } = req.body;
   if (!emailOrPhone || !password) {
@@ -76,9 +79,7 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// === روتات إدارة التجار (للأدمن فقط) ===
-
-// جلب جميع التجار (بدون populate لأن الفرع مرتبط من الطرف الآخر عبر merchantId)
+// جلب جميع التجار
 router.get('/merchants', adminMiddleware, async (req, res) => {
   try {
     const merchants = await User.find({ role: 'merchant' }).select('-password');
@@ -89,79 +90,75 @@ router.get('/merchants', adminMiddleware, async (req, res) => {
   }
 });
 
-// إضافة تاجر جديد (مع دعم اختيار فرع موجود أو إنشاء تلقائي)
+// إضافة تاجر جديد (مع دعم ربط فرع موجود أو إنشاء تلقائي)
 router.post('/create-merchant', adminMiddleware, async (req, res) => {
   const { name, emailOrPhone, password, branchId } = req.body;
   if (!name || !emailOrPhone || !password) {
     return res.status(400).json({ msg: 'الاسم، البريد/الهاتف، وكلمة المرور مطلوبان' });
   }
+
   try {
-    // تحقق من عدم التكرار
     let user = await User.findOne({ emailOrPhone });
     if (user) {
       return res.status(400).json({ msg: 'هذا البريد أو رقم الهاتف مسجل مسبقاً' });
     }
 
-    // إنشاء التاجر
-    user = new User({
-      name,
-      emailOrPhone,
-      password,
-      role: 'merchant'
-    });
+    user = new User({ name, emailOrPhone, password, role: 'merchant' });
     await user.save();
 
+    let branchMsg = '';
+    let branchLinked = false;
+
     if (branchId) {
-      // حالة 1: ربط بفرع موجود
       try {
-        // تحقق من الفرع
-        const branchRes = await axios.get(`http://72.60.186.188:5001/api/branches/${branchId}`, {
+        const branchRes = await axios.get(`${BRANCHES_SERVICE_URL}/api/branches/${branchId}`, {
           headers: { Authorization: req.headers.authorization }
         });
-        if (branchRes.data.merchantId) {
-          await User.deleteOne({ _id: user._id });
-          return res.status(400).json({ msg: 'هذا الفرع مرتبط بتاجر آخر بالفعل' });
-        }
+        const branch = branchRes.data;
 
-        // ربط الفرع بالتاجر الجديد عن طريق تحديث merchantId
-        await axios.put(`http://72.60.186.188:5001/api/branches/${branchId}`, {
-          merchantId: user._id
-        }, {
-          headers: { Authorization: req.headers.authorization }
-        });
-
-      } catch (err) {
-        await User.deleteOne({ _id: user._id });
-        return res.status(400).json({ msg: 'فشل ربط الفرع المحدد أو غير موجود' });
-      }
-    } else {
-      // حالة 2: إنشاء فرع تلقائي
-      try {
-        await axios.post(
-          'http://72.60.186.188:5001/api/branches',
-          {
-            name: `${name} - الفرع الرئيسي`,
-            address: 'سيتم تحديث العنوان لاحقًا من قبل التاجر',
-            phone: '0000000000',
-            whatsapp: '0000000000',
+        if (branch.merchantId) {
+          branchMsg = 'الفرع المختار مرتبط بتاجر آخر. تم إنشاء فرع تلقائي بدلاً منه.';
+        } else {
+          await axios.put(`${BRANCHES_SERVICE_URL}/api/branches/${branchId}`, {
             merchantId: user._id
-          },
-          {
+          }, {
             headers: {
               Authorization: req.headers.authorization,
               'Content-Type': 'application/json'
             }
+          });
+          branchLinked = true;
+          branchMsg = 'تم ربط التاجر بالفرع المختار بنجاح.';
+        }
+      } catch (err) {
+        console.error('فشل ربط الفرع المختار:', err.response?.data || err.message);
+        branchMsg = 'فشل ربط الفرع المختار. تم إنشاء فرع تلقائي.';
+      }
+    }
+
+    if (!branchLinked) {
+      try {
+        await axios.post(`${BRANCHES_SERVICE_URL}/api/branches`, {
+          name: `${name} - الفرع الرئيسي`,
+          address: 'سيتم تحديث العنوان لاحقًا من قبل التاجر',
+          phone: '0000000000',
+          whatsapp: '0000000000',
+          merchantId: user._id
+        }, {
+          headers: {
+            Authorization: req.headers.authorization,
+            'Content-Type': 'application/json'
           }
-        );
-      } catch (branchErr) {
-        console.error('فشل إنشاء الفرع التلقائي:', branchErr);
-        await User.deleteOne({ _id: user._id });
-        return res.status(500).json({ msg: 'تم إنشاء التاجر لكن فشل إنشاء الفرع التلقائي' });
+        });
+        branchMsg = branchMsg || 'تم إنشاء فرع تلقائي بنجاح.';
+      } catch (err) {
+        console.error('فشل إنشاء الفرع التلقائي:', err.response?.data || err.message);
+        branchMsg = branchMsg || 'فشل إنشاء الفرع التلقائي. يمكن للتاجر إنشاؤه يدويًا لاحقًا.';
       }
     }
 
     res.status(201).json({
-      msg: 'تم إضافة التاجر بنجاح وربطه بفرع',
+      msg: `تم إضافة التاجر بنجاح. ${branchMsg}`,
       merchant: user
     });
   } catch (err) {
@@ -170,18 +167,22 @@ router.post('/create-merchant', adminMiddleware, async (req, res) => {
   }
 });
 
-// تعديل تاجر موجود
+// تعديل تاجر موجود (مع دعم تغيير الفرع)
 router.put('/merchants/:id', adminMiddleware, async (req, res) => {
-  const { name, emailOrPhone, password } = req.body;
+  const { name, emailOrPhone, password, branchId } = req.body;
   const { id } = req.params;
-  if (!name && !emailOrPhone && !password) {
+
+  if (!name && !emailOrPhone && !password && branchId === undefined) {
     return res.status(400).json({ msg: 'يجب تقديم حقل واحد على الأقل للتعديل' });
   }
+
   try {
     const merchant = await User.findOne({ _id: id, role: 'merchant' });
     if (!merchant) {
       return res.status(404).json({ msg: 'التاجر غير موجود' });
     }
+
+    // تحديث البيانات الأساسية
     if (name) merchant.name = name;
     if (emailOrPhone && emailOrPhone !== merchant.emailOrPhone) {
       const existing = await User.findOne({ emailOrPhone });
@@ -190,7 +191,56 @@ router.put('/merchants/:id', adminMiddleware, async (req, res) => {
       }
       merchant.emailOrPhone = emailOrPhone;
     }
-    if (password) merchant.password = password; // سيتم تشفيرها في pre-save
+    if (password) merchant.password = password; // سيُشفر في pre-save
+
+    // إذا تم إرسال branchId (حتى لو فارغ للإزالة)
+    if (branchId !== undefined) {
+      try {
+        // جلب الفرع الحالي للتاجر
+        const currentRes = await axios.get(`${BRANCHES_SERVICE_URL}/api/branches`, {
+          headers: { Authorization: req.headers.authorization },
+          params: { merchantId: id }
+        });
+        const currentBranch = currentRes.data[0];
+
+        // إلغاء ربط الفرع القديم
+        if (currentBranch) {
+          await axios.put(`${BRANCHES_SERVICE_URL}/api/branches/${currentBranch._id}`, {
+            merchantId: null
+          }, {
+            headers: {
+              Authorization: req.headers.authorization,
+              'Content-Type': 'application/json'
+            }
+          });
+        }
+
+        // ربط فرع جديد إذا تم اختياره
+        if (branchId) {
+          const newBranchRes = await axios.get(`${BRANCHES_SERVICE_URL}/api/branches/${branchId}`, {
+            headers: { Authorization: req.headers.authorization }
+          });
+          const newBranch = newBranchRes.data;
+
+          if (newBranch.merchantId) {
+            return res.status(400).json({ msg: 'الفرع الجديد مرتبط بتاجر آخر' });
+          }
+
+          await axios.put(`${BRANCHES_SERVICE_URL}/api/branches/${branchId}`, {
+            merchantId: id
+          }, {
+            headers: {
+              Authorization: req.headers.authorization,
+              'Content-Type': 'application/json'
+            }
+          });
+        }
+      } catch (err) {
+        console.error('خطأ في تعديل ربط الفرع:', err.response?.data || err.message);
+        return res.status(500).json({ msg: 'خطأ في تحديث ربط الفرع' });
+      }
+    }
+
     await merchant.save();
     res.json({ msg: 'تم تعديل التاجر بنجاح', merchant });
   } catch (err) {
@@ -199,7 +249,7 @@ router.put('/merchants/:id', adminMiddleware, async (req, res) => {
   }
 });
 
-// حذف تاجر
+// حذف تاجر (مع إلغاء ربط أي فروع مرتبطة به)
 router.delete('/merchants/:id', adminMiddleware, async (req, res) => {
   const { id } = req.params;
   try {
@@ -207,15 +257,27 @@ router.delete('/merchants/:id', adminMiddleware, async (req, res) => {
     if (!merchant) {
       return res.status(404).json({ msg: 'التاجر غير موجود' });
     }
-    // إلغاء ربط أي فروع مرتبطة به (اختياري)
+
+    // إلغاء ربط جميع الفروع المرتبطة بهذا التاجر
     try {
-      await axios.put('http://72.60.186.188:5001/api/branches/reset-merchant', {
-        merchantId: id
-      }, {
-        headers: { Authorization: req.headers.authorization }
+      const branchesRes = await axios.get(`${BRANCHES_SERVICE_URL}/api/branches`, {
+        headers: { Authorization: req.headers.authorization },
+        params: { merchantId: id }
       });
-    } catch (branchErr) {
-      console.error('فشل إلغاء ربط الفروع:', branchErr);
+      const branches = branchesRes.data;
+      for (const branch of branches) {
+        await axios.put(`${BRANCHES_SERVICE_URL}/api/branches/${branch._id}`, {
+          merchantId: null
+        }, {
+          headers: {
+            Authorization: req.headers.authorization,
+            'Content-Type': 'application/json'
+          }
+        });
+      }
+    } catch (err) {
+      console.error('فشل إلغاء ربط الفروع عند الحذف:', err.response?.data || err.message);
+      // لا نوقف الحذف بسبب فشل إلغاء الربط
     }
 
     await User.deleteOne({ _id: id });
